@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>IPL EDA Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--tx:#161a2b;--mu:#667;--bd:#e3e6f0;--ac:#2f5bea;--ac2:#f59e0b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1220;--card:#181c30;--tx:#eef0fa;--mu:#9aa0bd;--bd:#262b45;--ac:#6f93ff;--ac2:#fbbf24;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1220;--card:#181c30;--tx:#eef0fa;--mu:#9aa0bd;--bd:#262b45;--ac:#6f93ff;--ac2:#fbbf24;color-scheme:dark}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.w{max-width:1100px;margin:0 auto;padding:20px 16px 40px}
+header{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;margin-bottom:16px}
+h1{margin:0;font-size:1.6rem}.sub{color:var(--mu);font-size:.9rem;margin-top:4px}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+select,button,label.b{background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:8px;padding:8px 12px;font:inherit;font-size:.9rem;cursor:pointer}
+label.b{display:inline-block}button:hover,label.b:hover{border-color:var(--ac)}
+.note{background:var(--card);border:1px solid var(--bd);border-left:4px solid var(--ac2);border-radius:8px;padding:10px 14px;font-size:.85rem;color:var(--mu);margin-bottom:16px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.k{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px}
+.k small{color:var(--mu);font-size:.75rem;text-transform:uppercase;letter-spacing:.04em}
+.k b{display:block;font-size:1.35rem;margin-top:4px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.c{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px}
+.c h2{margin:0 0 2px;font-size:1rem}.c p{margin:0 0 10px;color:var(--mu);font-size:.8rem}
+.box{position:relative;height:280px}.c.na{display:none}
+footer{margin-top:18px;color:var(--mu);font-size:.8rem}
+</style></head><body><div class="w">
+<header><div><h1>IPL Data Analysis Dashboard</h1>
+<div class="sub">Exploratory Data Analysis · Daulat Saini · BCA (AI &amp; DS), K.R. Mangalam University</div></div>
+<div class="ctl"><select id="season" disabled title="Season filter (works with an uploaded CSV)"><option value="all">All seasons</option></select>
+<label class="b">Upload CSV<input id="f" type="file" accept=".csv" hidden></label>
+<button id="reset">Reset</button></div></header>
+<div class="note" id="note"></div>
+<div class="kpis" id="kpis"></div>
+<div class="g">
+<div class="c"><h2>Total wins by team</h2><p>How many matches each team won.</p><div class="box"><canvas id="c1"></canvas></div></div>
+<div class="c"><h2>Matches per season</h2><p>Number of matches in each season.</p><div class="box"><canvas id="c2"></canvas></div></div>
+<div class="c"><h2>Average first-innings score</h2><p>By batting team (team1).</p><div class="box"><canvas id="c3"></canvas></div></div>
+<div class="c"><h2>Win types</h2><p>Won by runs vs. wickets.</p><div class="box"><canvas id="c4"></canvas></div></div>
+<div class="c na" id="t5"><h2>Toss winner and match winner</h2><p>Did winning the toss mean winning the match?</p><div class="box"><canvas id="c5"></canvas></div></div>
+<div class="c na" id="t6"><h2>Average score by venue</h2><p>Venue scoring patterns.</p><div class="box"><canvas id="c6"></canvas></div></div>
+</div>
+<footer>Dataset is a synthetic, IPL-inspired sample for learning; these findings are not official IPL records.</footer>
+</div>
+<script>
+const P=["#2f5bea","#f59e0b","#10b981","#ef4444","#8b5cf6","#06b6d4","#ec4899","#84cc16"];
+const DECK={total:280,wins:{"Sunrisers Hyderabad":45,"Kolkata Knight Riders":41,"Punjab Kings":38,"Mumbai Indians":36,"Rajasthan Royals":35,"Delhi Capitals":33,"Royal Challengers Bengaluru":27,"Chennai Super Kings":25},
+seasons:{2018:40,2019:40,2020:40,2021:40,2022:40,2023:40,2024:40},
+avg:{"Kolkata Knight Riders":179.5,"Mumbai Indians":174,"Royal Challengers Bengaluru":174,"Punjab Kings":173.8,"Chennai Super Kings":170.3,"Sunrisers Hyderabad":170,"Rajasthan Royals":168.3,"Delhi Capitals":165.5},
+win:{wickets:140,runs:140},toss:null,venue:null,
+note:"Showing the figures from your presentation (2018–2024; average scores are read from the chart, so approximate). Upload ipl_matches_sample.csv to compute everything live, including toss and venue charts."};
+let rows=null,ch={};
+const $=i=>document.getElementById(i);
+const srt=(o,d=1)=>Object.entries(o).sort((a,b)=>d*(b[1]-a[1]));
+function css(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim()}
+function mk(id,type,labels,data,opt={}){
+  if(ch[id])ch[id].destroy();
+  const tx=css("--mu"),gr=css("--bd"),pie=type==="doughnut";
+  ch[id]=new Chart($(id),{type,data:{labels,datasets:[{data,backgroundColor:pie?P:(opt.col||P[0]),borderColor:opt.line?P[0]:undefined,tension:.3,borderRadius:pie?0:4}]},
+  options:{responsive:true,maintainAspectRatio:false,indexAxis:opt.h?"y":"x",plugins:{legend:{display:pie,position:"bottom",labels:{color:tx}}},
+  scales:pie?{}:{x:{ticks:{color:tx},grid:{color:gr}},y:{ticks:{color:tx},grid:{color:gr},beginAtZero:true,suggestedMax:opt.max}}}});
+}
+function agg(){
+  const s=$("season").value,r=rows.filter(x=>s==="all"||x.season===s);
+  const a={total:r.length,wins:{},seasons:{},avgT:{},win:{},toss:{same:0,diff:0},venT:{}};
+  r.forEach(x=>{
+    if(x.winner)a.wins[x.winner]=(a.wins[x.winner]||0)+1;
+    a.seasons[x.season]=(a.seasons[x.season]||0)+1;
+    if(x.win)a.win[x.win]=(a.win[x.win]||0)+1;
+    if(x.team1&&!isNaN(x.s1)){(a.avgT[x.team1]=a.avgT[x.team1]||[]).push(x.s1)}
+    if(x.toss&&x.winner)a.toss[x.toss===x.winner?"same":"diff"]++;
+    if(x.venue&&!isNaN(x.s1)){(a.venT[x.venue]=a.venT[x.venue]||[]).push(x.s1)}
+  });
+  const m=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,+(v.reduce((p,c)=>p+c,0)/v.length).toFixed(1)]));
+  a.avg=m(a.avgT);a.venue=Object.keys(a.venT).length?m(a.venT):null;
+  a.toss=a.toss.same+a.toss.diff?{"Toss winner won":a.toss.same,"Toss winner lost":a.toss.diff}:null;
+  return a;
+}
+function render(a,msg){
+  $("note").textContent=msg;
+  const w=srt(a.wins),av=srt(a.avg),top=w[0]||["–",0],hi=av[0]||["–",0],ty=srt(a.win)[0]||["–",0];
+  const ks=[["Matches",a.total],["Teams",w.length],["Most wins",top[0]+" ("+top[1]+")"],["Highest avg score",hi[0]+" ("+hi[1]+")"],["Common win type",ty[0]]];
+  $("kpis").innerHTML=ks.map(k=>`<div class="k"><small>${k[0]}</small><b>${k[1]}</b></div>`).join("");
+  mk("c1","bar",w.map(x=>x[0]),w.map(x=>x[1]),{h:1});
+  const se=Object.entries(a.seasons).sort();mk("c2","line",se.map(x=>x[0]),se.map(x=>x[1]),{line:1,max:50});
+  mk("c3","bar",av.map(x=>x[0]),av.map(x=>x[1]),{h:1,col:P[1]});
+  const wt=Object.entries(a.win);mk("c4","doughnut",wt.map(x=>x[0]),wt.map(x=>x[1]));
+  $("t5").classList.toggle("na",!a.toss);if(a.toss)mk("c5","doughnut",Object.keys(a.toss),Object.values(a.toss));
+  $("t6").classList.toggle("na",!a.venue);if(a.venue){const v=srt(a.venue);mk("c6","bar",v.map(x=>x[0]),v.map(x=>x[1]),{col:P[2]})}
+}
+function csv(t){
+  const out=[];let r=[],c="",q=false;
+  for(let i=0;i<t.length;i++){const h=t[i];
+    if(q){if(h==='"'&&t[i+1]==='"'){c+='"';i++}else if(h==='"')q=false;else c+=h}
+    else if(h==='"')q=true;else if(h===","){r.push(c);c=""}
+    else if(h==="\n"||h==="\r"){if(h==="\r"&&t[i+1]==="\n")i++;r.push(c);c="";if(r.some(x=>x))out.push(r);r=[]}
+    else c+=h}
+  if(c||r.length){r.push(c);out.push(r)}return out;
+}
+function load(txt,name){
+  const t=csv(txt),H=t[0].map(h=>h.trim().toLowerCase().replace(/[\s-]+/g,"_"));
+  const f=(re,not)=>H.findIndex(h=>re.test(h)&&!(not&&not.test(h)));
+  const ix={season:f(/season|year/),team1:f(/^team_?1$|^team_?a$/),winner:f(/winner/,/toss/),toss:f(/toss.*win/),venue:f(/venue|stadium/),s1:f(/(team_?1.*(score|runs))|first.*(score|innings)|score_?1/),win:f(/win.?type|win_?by|result_?type/)};
+  const g=(r,k)=>ix[k]>=0?(r[ix[k]]||"").trim():"";
+  rows=t.slice(1).map(r=>({season:g(r,"season"),team1:g(r,"team1"),winner:g(r,"winner"),toss:g(r,"toss"),venue:g(r,"venue"),s1:parseFloat(g(r,"s1")),win:g(r,"win")}));
+  const ss=[...new Set(rows.map(x=>x.season).filter(Boolean))].sort();
+  $("season").innerHTML='<option value="all">All seasons</option>'+ss.map(s=>`<option>${s}</option>`).join("");
+  $("season").disabled=false;
+  render(agg(),"Showing live results computed from "+name+" ("+rows.length+" rows). Use the season filter to drill down.");
+}
+$("f").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();
+  r.onload=()=>{try{load(r.result,f.name)}catch(x){$("note").textContent="Could not read that CSV: "+x.message}};r.readAsText(f);e.target.value=""};
+$("season").onchange=()=>render(agg(),"Showing "+($("season").value==="all"?"all seasons":"season "+$("season").value)+" from your uploaded CSV.");
+$("reset").onclick=()=>{rows=null;$("season").disabled=true;$("season").innerHTML='<option value="all">All seasons</option>';render(DECK,DECK.note)};
+render(DECK,DECK.note);
+</script></body></html>
